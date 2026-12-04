@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/posthog/posthog-go"
+	"github.com/posthog/posthog-go/v2"
 )
 
 type fakePostHogClient struct {
@@ -165,7 +165,7 @@ func TestIngestionOnlyForProductionAPI(t *testing.T) {
 			var requests atomic.Int64
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests.Add(1)
-				_, _ = io.WriteString(w, `{"status":1}`)
+				_, _ = io.WriteString(w, `{"results":{}}`)
 			}))
 			t.Cleanup(server.Close)
 			t.Setenv("DWELLIR_API_URL", tc.api)
