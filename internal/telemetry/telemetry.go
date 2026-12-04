@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/posthog/posthog-go"
+	"github.com/posthog/posthog-go/v2"
 )
 
 var (
@@ -150,7 +150,6 @@ func Identify(extra map[string]interface{}) {
 		_ = client.Enqueue(posthog.GroupIdentify{
 			Type:       "organization",
 			Key:        orgID,
-			DistinctId: distinctID(),
 			Properties: groupProperties(),
 		})
 	}

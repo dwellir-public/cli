@@ -33,6 +33,25 @@ jobs:
           set -euo pipefail
 
           changed_files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD")
+
+          if [[ "${{ github.actor }}" == "dependabot[bot]" ]]; then
+            non_dep_files=false
+            while IFS= read -r file; do
+              [[ -z "$file" ]] && continue
+              case "$file" in
+                go.mod|go.sum|.github/*) ;;
+                *)
+                  non_dep_files=true
+                  break
+                  ;;
+              esac
+            done <<< "$changed_files"
+            if [[ "$non_dep_files" != "true" ]]; then
+              echo "Dependabot dependency-only PR; VERSION bump deferred until next release."
+              exit 0
+            fi
+          fi
+
           requires_bump=false
           while IFS= read -r file; do
             case "$file" in
