@@ -7,7 +7,7 @@ require (
 	github.com/charmbracelet/glamour v1.0.1
 	github.com/creativeprojects/go-selfupdate v1.7.1
 	github.com/google/uuid v1.6.0
-	github.com/jedib0t/go-pretty/v6 v6.9.4
+	github.com/jedib0t/go-pretty/v6 v6.9.5
 	github.com/posthog/posthog-go/v2 v2.14.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
