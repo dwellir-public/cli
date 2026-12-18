@@ -87,7 +87,7 @@ dwellir endpoints search ethereum --protocol https
 dwellir endpoints get base
 ```
 
-`--protocol` accepts `https`, `wss`, and `grpc`. HTTPS and WSS URLs hold the API key in the path.
+`--protocol` accepts `https`, `wss`, and `grpc`. HTTPS and WSS URLs show a `<key>` placeholder. Replace it with the saved secret at runtime.
 A gRPC endpoint shows the dial target `<host>:443`, which holds no key.
 A gRPC client connects with TLS and sends the key in the `x-api-key` metadata header.
 
@@ -107,20 +107,36 @@ dwellir keys create --name ci-key --daily-quota 100000
 dwellir keys copy ci-key
 dwellir keys env ci-key
 dwellir keys disable ci-key
-dwellir keys rotate ci-key
+dwellir keys rotate ci-key --human
 dwellir keys delete ci-key --yes
 ```
 
-The CLI never prints a full API key. Every output format shows keys masked, for example `9f1c****6789`.
-Select a key by name, by masked value, or by full value.
-To use a key, copy it to the clipboard with `keys copy`, or write it to `.env` with `keys env` or `project setup`.
+The CLI never prints a full API key. `keys list` shows each key's ID, scope, owner and masked value.
+Select a key by ID, name, masked value or full organization key. Use the ID when names or masks match multiple keys.
+
+Organization keys are the default. Members can manage organization keys and their own personal keys.
+Only admins and owners can manage another member's personal keys. The API returns `403 Forbidden` for unauthorized changes.
+
+Save a personal key when you create or rotate it. Later reads return only a mask such as `9f1c…6789`.
+
+```bash
+dwellir keys create --name dev --scope personal --env-file .env
+dwellir keys rotate dev --yes --env-file .env --replace
+```
+
+Both commands write `DWELLIR_API_KEY` to an untracked file with mode `0600`.
+Use `--var` to change the variable name or `--env-file .env.local` to change the file.
+Use `--replace` to overwrite an existing variable. Update any URLs that contain the old secret separately.
+If you lose a personal key, rotate it to save a new value.
+
+You can retrieve an organization key later with `keys copy`, `keys env` or `project setup --key-name`.
 `keys copy` uses `pbcopy` on macOS, `clip.exe` on Windows and WSL, `wl-copy` on Wayland, `xclip` or `xsel` on X11, and `termux-clipboard-set` on Termux.
 Over SSH or in CI there is no clipboard, so use `keys env`.
 
 `keys rotate` gives a key a new value, for example after a leak. The old value stops working at once.
 The key keeps its name, quotas, enabled state and IP whitelists.
 Rotating needs confirmation: pass `--yes`, or pass `--human` in a terminal to be asked first. Without either, the command rotates nothing.
-After rotating, run `keys copy` or `keys env <name> --replace` to use the new value.
+For an organization key, run `keys copy` or `keys env <name> --replace` after rotation.
 
 `keys delete` removes a key. Deleting cannot be undone, and every application that uses the key loses access at once.
 Deleting needs confirmation: pass `--yes`, or pass `--human` in a terminal to be asked first. Without either, the command deletes nothing.
@@ -139,9 +155,10 @@ dwellir whitelists enable office
 dwellir whitelists delete office --yes
 ```
 
+Use a key ID, name or masked value with `--key`, `assign` and `unassign`.
 An enabled IP whitelist limits its API keys to the listed addresses. Requests that use those keys from any other address fail.
 A whitelist applies to every key (`--all-keys`, which includes keys created later) or to the keys assigned to it.
-Select a whitelist by ID or by name, and a key by name or masked value. `whitelist` also works as the command name.
+Select a whitelist by ID or name. `whitelist` also works as the command name.
 
 - `--ip` takes single addresses only, as in the dashboard. IPv4 addresses become `/32` and IPv6 addresses become `/128`. Ranges such as `/24` are rejected.
 - `create --key` creates the whitelist disabled, assigns each key, then enables it. If a step fails, the error lists the commands that finish the setup. Running them again is safe.
@@ -157,7 +174,7 @@ dwellir usage history --interval day
 dwellir logs errors --status-code 429 --limit 100
 ```
 
-`logs errors` returns `meta.has_more` and `meta.next_cursor`. Pass the cursor with `--cursor` to read the next page. Log rows show each key masked, with its name. Filter by key name with `--api-key` on `usage` and `--key` on `logs`.
+`logs errors` returns `meta.has_more` and `meta.next_cursor`. Pass the cursor with `--cursor` to read the next page. Log rows show each key masked, with its name. Filter by key ID, name or masked value with `--api-key` on `usage` and `--key` on `logs`.
 
 ## Command Overview
 

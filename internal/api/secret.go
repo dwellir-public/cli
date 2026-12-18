@@ -40,7 +40,17 @@ func (s Secret) Masked() string {
 	return mask(s.value)
 }
 
+// Usable reports whether the API supplied a credential, not a display mask.
+func (s Secret) Usable() bool {
+	return !s.IsZero() && !strings.ContainsAny(s.value, "*…")
+}
+
+var displayMask = regexp.MustCompile(`^[a-zA-Z0-9]{4}(…|\*{4})[a-zA-Z0-9]{4}$`)
+
 func mask(value string) string {
+	if displayMask.MatchString(value) {
+		return value
+	}
 	if value == "" {
 		return ""
 	}

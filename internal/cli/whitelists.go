@@ -39,8 +39,8 @@ An enabled whitelist limits its API keys to the listed IP addresses.
 Requests that use those keys from any other address fail. A whitelist
 applies to all keys (--all-keys) or to the keys you assign to it.
 
-Select a whitelist by ID or by name. Select a key by name, by masked
-value or by full value.
+Select a whitelist by ID or by name. Select a key by ID, by name, by masked
+value or by full organization key.
 
 Example:
   dwellir whitelists list
@@ -157,7 +157,7 @@ func runWhitelistsCreate(cmd *cobra.Command, args []string) error {
 
 	whitelist := created
 	for i, key := range keys {
-		assigned, err := whitelistsAPI.Assign(created.ID, key.APIKey)
+		assigned, err := whitelistsAPI.Assign(created.ID, key.Reference())
 		if err != nil {
 			return formatWhitelistStepError(err, fmt.Sprintf(
 				"Created IP whitelist %q (ID %d) disabled, but could not assign key %q.", created.Name, created.ID, key.Name),
@@ -181,7 +181,11 @@ func runWhitelistsCreate(cmd *cobra.Command, args []string) error {
 func whitelistRecoveryHelp(id int64, unassigned []api.APIKey, enable bool) string {
 	var steps []string
 	for _, key := range unassigned {
-		steps = append(steps, fmt.Sprintf("dwellir whitelists assign %d %s", id, quoteArg(key.Name)))
+		selector := quoteArg(key.Name)
+		if key.ID > 0 {
+			selector = fmt.Sprint(key.ID)
+		}
+		steps = append(steps, fmt.Sprintf("dwellir whitelists assign %d %s", id, selector))
 	}
 	if enable {
 		steps = append(steps, fmt.Sprintf("dwellir whitelists enable %d", id))
@@ -336,7 +340,7 @@ func changeWhitelistKey(whitelistSelector, keySelector string, assign bool) erro
 	if assign {
 		command, call = "whitelists.assign", whitelistsAPI.Assign
 	}
-	updated, err := call(whitelist.ID, key.APIKey)
+	updated, err := call(whitelist.ID, key.Reference())
 	if err != nil {
 		return formatCommandError(err)
 	}
@@ -445,17 +449,14 @@ func resolveWhitelistKeys(client *api.Client, selectors []string) ([]api.APIKey,
 		if err != nil {
 			return nil, formatKeyLookupError(err)
 		}
-		if !seen[key.APIKey] {
-			seen[key.APIKey] = true
+		if !seen[key.Reference()] {
+			seen[key.Reference()] = true
 			keys = append(keys, key)
 		}
 	}
 	return keys, nil
 }
 
-// nameWhitelistKeys fills key names from the key list. Marly sends only key
-// values, and a masked value alone is hard to recognise. The names are best
-// effort: when the key list fails, keys show by masked value.
 func nameWhitelistKeys(client *api.Client, whitelists ...*api.Whitelist) {
 	hasKeys := false
 	for _, whitelist := range whitelists {
@@ -467,7 +468,8 @@ func nameWhitelistKeys(client *api.Client, whitelists ...*api.Whitelist) {
 	names := keyNames(client)
 	for _, whitelist := range whitelists {
 		for i := range whitelist.AssignedAPIKeys {
-			whitelist.AssignedAPIKeys[i].Name = names[whitelist.AssignedAPIKeys[i].APIKey]
+			assignment := &whitelist.AssignedAPIKeys[i]
+			assignment.Name = names(assignment.APIKeyID, assignment.APIKey)
 		}
 	}
 }
@@ -530,7 +532,7 @@ func whitelistKeyArgs(example string) cobra.PositionalArgs {
 		}
 		return getFormatter().Error("validation_error",
 			fmt.Sprintf("Expected <whitelist> and <key>, got %d arguments.", len(args)),
-			"Pass a whitelist ID or name, then a key name or masked key. "+
+			"Pass a whitelist ID or name, then a key ID, name or masked key. "+
 				"Run 'dwellir whitelists list' and 'dwellir keys list' to see them.\nExample: "+example)
 	}
 }
@@ -560,7 +562,7 @@ func addWhitelistCreateFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&whitelistDescription, "description", "", "Description")
 	cmd.Flags().StringSliceVar(&whitelistIPs, "ip", nil, "IPv4 or IPv6 address to allow (repeatable)")
 	cmd.Flags().BoolVar(&whitelistAllKeys, "all-keys", false, "Restrict every API key, including keys created later")
-	cmd.Flags().StringArrayVar(&whitelistKeys, "key", nil, "API key to restrict, by name or masked value (repeatable)")
+	cmd.Flags().StringArrayVar(&whitelistKeys, "key", nil, "API key to restrict, by ID, name or masked value (repeatable)")
 	cmd.Flags().BoolVar(&whitelistDisabled, "disabled", false, "Create the whitelist disabled")
 }
 
