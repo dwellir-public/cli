@@ -376,3 +376,21 @@ func (e timeoutErr) Temporary() bool {
 }
 
 var _ net.Error = timeoutErr{}
+
+func TestFindKeyRejectsAmbiguousPersonalSelectors(t *testing.T) {
+	keys := []APIKey{
+		{ID: 42, Scope: "personal", Name: "dev", APIKey: NewSecret("abcd…6789")},
+		{ID: 43, Scope: "personal", Name: "42", APIKey: NewSecret("abcd…6789")},
+	}
+	for _, selector := range []string{"42", "abcd…6789", "abcd****6789"} {
+		_, err := FindKey(keys, selector)
+		var lookup *KeyLookupError
+		if !errors.As(err, &lookup) || !lookup.Ambiguous || !strings.Contains(lookup.Candidates[1], "ID 43") {
+			t.Errorf("expected both candidates for %q, got %v", selector, err)
+		}
+	}
+	key, err := FindKey(keys, "43")
+	if err != nil || key.Reference().Reveal() != "43" {
+		t.Errorf("expected ID 43, got %v, %v", key, err)
+	}
+}

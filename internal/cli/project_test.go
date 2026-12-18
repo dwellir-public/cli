@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -156,5 +157,47 @@ func TestProjectRejectsUnsafeGRPCTarget(t *testing.T) {
 		if err := validateProjectGRPCTarget(target); err == nil {
 			t.Errorf("accepted %q", target)
 		}
+	}
+}
+
+func TestProjectSetupPersonalKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v3/chains":
+			_, _ = w.Write([]byte(`[{"name":"Ethereum","networks":[{"name":"Mainnet","nodes":[
+                {"https":"https://eth.dwellir.com/<key>","wss":"wss://eth.dwellir.com/<key>","node_type":{"name":"Full"}}]}]}]`))
+		case "GET /v4/organization/apikeys":
+			_, _ = w.Write([]byte(`[{"id":42,"scope":"personal","name":"old","api_key":"9f1c…6789","enabled":true}]`))
+		case "POST /v4/organization/apikeys":
+			var input api.CreateKeyInput
+			if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Scope != "personal" || input.Name != "new" {
+				t.Errorf("wrong key creation request: %+v, %v", input, err)
+			}
+			_, _ = w.Write([]byte(`{"scope":"personal","api_key":"` + testKeyValue + `"}`))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	t.Chdir(t.TempDir())
+	t.Setenv("DWELLIR_CONFIG_DIR", t.TempDir())
+	t.Setenv("DWELLIR_TOKEN", "test")
+	t.Setenv("DWELLIR_API_URL", server.URL)
+	setup := func(args ...string) error {
+		cmd := newProjectCommand()
+		cmd.SetArgs(append([]string{"setup", "--chain", "ethereum", "--network", "mainnet"}, args...))
+		return cmd.Execute()
+	}
+	for _, args := range [][]string{{"--key-name", "old"}, {"--create-key", "old"}, {"--create-key", "old", "--scope", "personal"}} {
+		if err := setup(args...); err == nil {
+			t.Fatalf("reused a masked key with %v", args)
+		}
+	}
+	if err := setup("--create-key", "new", "--scope", "personal"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(".env")
+	if err != nil || strings.Count(string(data), testKeyValue) != 3 || strings.Contains(string(data), "…") {
+		t.Fatalf("expected a full key in both URLs and DWELLIR_API_KEY: %v", err)
 	}
 }

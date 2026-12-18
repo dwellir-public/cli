@@ -4,6 +4,7 @@ type ErrorLog struct {
 	Timestamp        string `json:"timestamp"`
 	RequestID        string `json:"request_id"`
 	APIKey           Secret `json:"api_key"`
+	APIKeyID         int64  `json:"api_key_id,omitempty"`
 	APIKeyName       string `json:"api_key_name,omitempty"`
 	FQDN             string `json:"fqdn"`
 	StatusCode       int    `json:"response_status_code"`
@@ -34,9 +35,10 @@ type FacetEntry struct {
 }
 
 type KeyFacetEntry struct {
-	Value Secret `json:"value"`
-	Name  string `json:"name,omitempty"`
-	Count int    `json:"count"`
+	APIKeyID int64  `json:"api_key_id,omitempty"`
+	Value    Secret `json:"value"`
+	Name     string `json:"name,omitempty"`
+	Count    int    `json:"count"`
 }
 
 type errorLogsRequest struct {
@@ -81,8 +83,9 @@ type errorFacetsResponse struct {
 		Count  int    `json:"count"`
 	} `json:"origins,omitempty"`
 	APIKeys []struct {
-		APIKey Secret `json:"api_key"`
-		Count  int    `json:"count"`
+		APIKeyID int64  `json:"api_key_id,omitempty"`
+		APIKey   Secret `json:"api_key"`
+		Count    int    `json:"count"`
 	} `json:"api_keys,omitempty"`
 }
 
@@ -145,7 +148,7 @@ func (l *LogsAPI) Facets(filters map[string]interface{}) (*ErrorFacets, error) {
 		facets.Origins = append(facets.Origins, FacetEntry{Value: entry.Origin, Count: entry.Count})
 	}
 	for _, entry := range payload.APIKeys {
-		facets.APIKeys = append(facets.APIKeys, KeyFacetEntry{Value: entry.APIKey, Count: entry.Count})
+		facets.APIKeys = append(facets.APIKeys, KeyFacetEntry{APIKeyID: entry.APIKeyID, Value: entry.APIKey, Count: entry.Count})
 	}
 	return facets, nil
 }

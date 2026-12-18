@@ -17,7 +17,7 @@ func classifyExecutionError(err error) (code, message, help string) {
 	if strings.Contains(raw, "unknown flag: --show-secrets") {
 		return "validation_error",
 			"--show-secrets was removed: the CLI never prints full API keys.",
-			"Run 'dwellir keys copy <name>' to copy a key to the clipboard, or 'dwellir keys env <name>' to write DWELLIR_API_KEY to .env."
+			maskedKeysNotice
 	}
 
 	if strings.HasPrefix(raw, "unknown command ") {

@@ -123,7 +123,7 @@ func buildLogFilters(apiKey string) map[string]interface{} {
 
 func init() {
 	for _, cmd := range []*cobra.Command{logsErrorsCmd, logsStatsCmd, logsFacetsCmd} {
-		cmd.Flags().StringVar(&logKey, "key", "", "Filter by API key name or value")
+		cmd.Flags().StringVar(&logKey, "key", "", "Filter by API key ID, name or value")
 		cmd.Flags().StringVar(&logEndpoint, "endpoint", "", "Filter by FQDN")
 		cmd.Flags().IntVar(&logStatusCode, "status-code", 0, "Filter by HTTP status code")
 		cmd.Flags().StringVar(&logRPCMethod, "rpc-method", "", "Filter by RPC method")

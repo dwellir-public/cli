@@ -319,7 +319,7 @@ func init() {
 		sub.Flags().StringVar(&usageInterval, "interval", "hour", "Aggregation interval (minute, hour, day). Default: hour.")
 		sub.Flags().StringVar(&usageFrom, "from", "", "Start time (RFC3339). Example: 2026-02-27T00:00:00Z")
 		sub.Flags().StringVar(&usageTo, "to", "", "End time (RFC3339). Example: 2026-02-27T23:59:59Z")
-		sub.Flags().StringVar(&usageAPIKey, "api-key", "", "Filter by API key name or value")
+		sub.Flags().StringVar(&usageAPIKey, "api-key", "", "Filter by API key ID, name or value")
 		sub.Flags().StringVar(&usageFQDN, "fqdn", "", "Filter by endpoint hostname (FQDN)")
 	}
 	usageHistoryCmd.Flags().StringVar(&usageMethod, "method", "", "Filter by RPC method")
@@ -342,7 +342,7 @@ func usageRowsHaveKeys(rows []api.UsageHistory) bool {
 // shows where a key has no name.
 func usageGroupsAreKeys(rows []api.UsageBreakdown) bool {
 	for _, row := range rows {
-		if strings.Contains(row.Group, "****") {
+		if strings.Contains(row.Group, "****") || strings.Contains(row.Group, "…") {
 			return true
 		}
 	}

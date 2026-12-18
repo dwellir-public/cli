@@ -34,6 +34,7 @@ func (u *UsageSummary) UnmarshalJSON(data []byte) error {
 type UsageHistory struct {
 	Timestamp  string `json:"timestamp"`
 	APIKey     Secret `json:"api_key,omitzero"`
+	APIKeyID   int64  `json:"api_key_id,omitempty"`
 	APIKeyName string `json:"api_key_name,omitempty"`
 	Domain     string `json:"domain,omitempty"`
 	Method     string `json:"method,omitempty"`

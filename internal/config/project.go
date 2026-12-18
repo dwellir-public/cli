@@ -120,6 +120,10 @@ func writePrivateAtomic(path string, data []byte) error {
 
 // ValidateProjectEnv checks known conflicts before creating an account credential.
 func ValidateProjectEnv(dir, filename string, replace bool) error {
+	return ValidateEnvValues(dir, filename, map[string]string{"DWELLIR_API_KEY": "", "DWELLIR_RPC_URL": "", "DWELLIR_WSS_URL": "", "DWELLIR_GRPC_TARGET": ""}, replace)
+}
+
+func ValidateEnvValues(dir, filename string, values map[string]string, replace bool) error {
 	if filename != ".env" && filename != ".env.local" {
 		return errors.New("environment file must be .env or .env.local")
 	}
@@ -127,7 +131,7 @@ func ValidateProjectEnv(dir, filename string, replace bool) error {
 	if err != nil {
 		return err
 	}
-	_, err = mergeProjectEnv(string(old), map[string]string{"DWELLIR_API_KEY": "", "DWELLIR_RPC_URL": "", "DWELLIR_WSS_URL": "", "DWELLIR_GRPC_TARGET": ""}, replace)
+	_, err = mergeProjectEnv(string(old), values, replace)
 	if err != nil {
 		return err
 	}
