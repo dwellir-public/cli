@@ -485,7 +485,8 @@ func (d keyDestination) finish(command string, key *api.APIKey, notice string) e
 	if d.file != "" {
 		if err := d.write(key.APIKey); err != nil {
 			return getFormatter().Error("configuration_error", "The key changed but could not be saved. "+err.Error(),
-				"Check 'dwellir keys list'. Fix the destination and rotate a personal key again to save its value.")
+				"Fix the destination. For an organization key, run 'dwellir keys env <id>'. "+
+					"For a personal key, rotate again with --env-file to save a new value.")
 		}
 		notice = fmt.Sprintf("Saved %s in %s.", d.variable, d.file)
 		if command == "keys.rotate" {

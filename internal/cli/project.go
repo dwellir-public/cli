@@ -101,8 +101,8 @@ func (options *projectOptions) run(cmd *cobra.Command, _ []string) error {
 	var apiErr *api.APIError
 	if err != nil && !errors.As(err, &apiErr) {
 		return getFormatter().Error("validation_error", err.Error(),
-			"Run 'dwellir keys list' to see key names and whether each is enabled. Pass --key-name with a unique enabled key, "+
-				"or --create-key <new-name>. Change quotas with 'dwellir keys update <name>'.")
+			"Run 'dwellir keys list' to check the scope. Setup can only reuse enabled organization keys. "+
+				"Personal secrets are masked after creation. Use the saved secret or pass --create-key <new-name>.")
 	}
 	if err != nil {
 		return formatCommandError(err)
