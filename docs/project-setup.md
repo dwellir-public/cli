@@ -7,9 +7,13 @@ Use `--device-code` during login when a browser cannot reach the terminal's loca
 dwellir project setup --chain ethereum --network mainnet --create-key my-project
 ```
 
-Use `--key-name my-project` to retrieve an existing enabled key.
+Setup creates organization keys by default. Use `--key-name my-project` to retrieve an enabled organization key.
 To write only the key, run `dwellir keys env my-project`. It uses the same file rules as setup.
 Key names must be unique. Setup rejects ambiguous endpoints; specify `--node-type` when needed.
+For a new personal key, add `--scope personal` to `--create-key`.
+Setup saves the secret and builds the URLs from the creation response.
+Choose a new name. Setup cannot reuse a personal key because later reads return a masked value.
+
 Use `dwellir endpoints list` to discover chain and network names.
 
 Setup writes `.env` with mode 0600 and adds an ignore rule.
@@ -25,11 +29,12 @@ Unsupported transports receive empty values, preventing stale URLs after replace
 Command output reports the filename and configured transports without credentials.
 Never print the environment file or commit it.
 
-`--create-key` reuses an enabled key with the same unique name.
+By default, `--create-key` reuses an enabled organization key with the same unique name.
 Quota flags must match an existing key's quotas or setup stops.
 Update quotas separately when that change is intended.
 A later filesystem failure can leave a newly created key in the account.
-Inspect keys by name before retrying; reuse avoids creating another key.
+Check `dwellir keys list` before retrying. To recover a personal key, run `dwellir keys rotate <id> --yes --env-file .env`.
+Update the URLs separately after rotation.
 
 Device login requires the coordinated Marly and dashboard releases.
 The existing local callback remains available with `dwellir auth login`.

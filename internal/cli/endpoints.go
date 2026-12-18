@@ -196,8 +196,7 @@ func rejectEndpointKeyFlag(cmd *cobra.Command) error {
 	return getFormatter().Error(
 		"validation_error",
 		"--key was removed: endpoint output never contains API keys.",
-		"Endpoint URLs keep the <key> placeholder. Write the key with 'dwellir keys env <name>' and replace <key> "+
-			"with $DWELLIR_API_KEY at runtime, or run 'dwellir project setup' to write full URLs to .env.",
+		endpointKeyNotice,
 	)
 }
 

@@ -18,14 +18,13 @@ import (
 )
 
 var (
-	keyName         string
-	keyDailyQuota   int
-	keyMonthlyQuota int
-	keyEnvFile      string
-	keyEnvVar       string
-	keyEnvReplace   bool
-	keyRotateYes    bool
-	keyDeleteYes    bool
+	keyName                         string
+	keyDailyQuota                   int
+	keyMonthlyQuota                 int
+	keyScope                        string
+	createEnv, rotateEnv, exportEnv keyDestination
+	keyRotateYes                    bool
+	keyDeleteYes                    bool
 )
 
 // stdinIsTerminal reports whether a command can ask for confirmation.
@@ -40,13 +39,13 @@ var keysCmd = &cobra.Command{
 	Short: "Manage API keys",
 	Long: `Manage API keys.
 
-The CLI never prints a full API key. Output shows keys masked, for example
-abcd****wxyz. Select a key by name, by masked value or by full value.
+The CLI masks every key. Select a key by ID, name, masked value or
+full organization key. Members can manage organization keys and their
+own personal keys. Admins and owners can manage all keys.
 
-To use a key:
-  dwellir keys copy <name>    Copy the key to the clipboard
-  dwellir keys env <name>     Write the key to .env
-  dwellir project setup       Write the key and endpoint URLs to .env`,
+Save personal keys during creation or rotation with --env-file .env.
+Only organization keys support later export with keys copy, keys env
+or project setup --key-name.`,
 }
 
 var keysListCmd = &cobra.Command{
@@ -66,8 +65,9 @@ var keysListCmd = &cobra.Command{
 }
 
 var keysCreateCmd = &cobra.Command{
-	Use:   "create",
-	Short: "Create a new API key",
+	Use:     "create",
+	Short:   "Create an organization or personal API key",
+	Example: "  dwellir keys create --name dev --scope personal --env-file .env",
 	Args: func(cmd *cobra.Command, args []string) error {
 		if len(args) > 0 {
 			return getFormatter().Error(
@@ -86,11 +86,17 @@ var keysCreateCmd = &cobra.Command{
 		return nil
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := validateKeyScope(keyScope); err != nil {
+			return err
+		}
+		if err := createEnv.validate(cmd, keyScope == "personal"); err != nil {
+			return err
+		}
 		client, err := newAPIClient()
 		if err != nil {
 			return getFormatter().Error("not_authenticated", err.Error(), "")
 		}
-		input := api.CreateKeyInput{Name: strings.TrimSpace(keyName)}
+		input := api.CreateKeyInput{Name: strings.TrimSpace(keyName), Scope: keyScope}
 		if keyDailyQuota > 0 {
 			input.DailyQuota = &keyDailyQuota
 		}
@@ -101,14 +107,14 @@ var keysCreateCmd = &cobra.Command{
 		if err != nil {
 			return formatCommandError(err)
 		}
-		return getFormatter().Success("keys.create", output.Notice{Data: key, Text: maskedKeysNotice})
+		return createEnv.finish("keys.create", key, maskedKeysNotice)
 	},
 }
 
 var keysUpdateCmd = &cobra.Command{
-	Use:   "update <name>",
+	Use:   "update <key>",
 	Short: "Update an API key",
-	Args:  keyNameArg(`dwellir keys update old-name --name "My Key"`),
+	Args:  keySelectorArg(`dwellir keys update old-name --name "My Key"`),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := newAPIClient()
 		if err != nil {
@@ -137,7 +143,7 @@ var keysUpdateCmd = &cobra.Command{
 }
 
 var keysDeleteCmd = &cobra.Command{
-	Use:   "delete <name>",
+	Use:   "delete <key>",
 	Short: "Delete an API key",
 	Long: `Delete an API key.
 
@@ -150,7 +156,7 @@ be asked first. Without either, the command deletes nothing.
 Example:
   dwellir keys delete ci-key --human
   dwellir keys delete ci-key --yes --json`,
-	Args: keyNameArg("dwellir keys delete ci-key --yes"),
+	Args: keySelectorArg("dwellir keys delete ci-key --yes"),
 	RunE: withRenderedExitCodes(func(cmd *cobra.Command, args []string) error {
 		// Same rule as keys rotate: prompt only in an explicit --human run.
 		canPrompt := humanOutput && isHumanOutput() && stdinIsTerminal()
@@ -171,7 +177,7 @@ Example:
 		if !keyDeleteYes {
 			confirmed, err := confirmPrompt(cmd, fmt.Sprintf(
 				"Delete API key %q (%s)? This cannot be undone, and every application that uses it loses access at once. [y/N]: ",
-				key.Name, key.APIKey.Masked()))
+				key.Name, key.Details()))
 			if err != nil {
 				return formatCommandError(err)
 			}
@@ -181,7 +187,7 @@ Example:
 				})
 			}
 		}
-		result, err := api.NewKeysAPI(client).Delete(key.APIKey)
+		result, err := api.NewKeysAPI(client).Delete(key.Reference())
 		if err != nil {
 			return formatCommandError(err)
 		}
@@ -202,7 +208,7 @@ const rotatedKeyNotice = "The old key value no longer works. Update every client
 	"or 'dwellir keys env <name> --replace' to update DWELLIR_API_KEY in .env."
 
 var keysRotateCmd = &cobra.Command{
-	Use:   "rotate <name>",
+	Use:   "rotate <key>",
 	Short: "Give an API key a new value",
 	Long: `Give an API key a new value.
 
@@ -213,14 +219,16 @@ state and IP whitelists.
 Rotating needs confirmation: pass --yes, or pass --human in a terminal
 to be asked first. Without either, the command rotates nothing.
 
-The CLI prints the new value masked. To use it:
+Personal keys require --env-file .env to save the new value now.
+Add --replace to overwrite an existing variable. Update any URLs that
+contain the old key. You can also export organization keys later.
   dwellir keys copy <name>             Copy the new key to the clipboard
   dwellir keys env <name> --replace    Update DWELLIR_API_KEY in .env
 
 Example:
-  dwellir keys rotate ci-key
+  dwellir keys rotate 42 --env-file .env --replace --yes
   dwellir keys rotate ci-key --yes --json`,
-	Args: keyNameArg("dwellir keys rotate ci-key"),
+	Args: keySelectorArg("dwellir keys rotate ci-key"),
 	RunE: withRenderedExitCodes(func(cmd *cobra.Command, args []string) error {
 		// AGENTS.md allows a prompt only in an explicit --human run. Human is
 		// also the default format, so the flag itself must be set: a plain
@@ -240,6 +248,9 @@ Example:
 		if err != nil {
 			return err
 		}
+		if err := rotateEnv.validate(cmd, !key.Exportable()); err != nil {
+			return err
+		}
 		if !keyRotateYes {
 			confirmed, err := confirmRotate(cmd, key)
 			if err != nil {
@@ -251,18 +262,18 @@ Example:
 				})
 			}
 		}
-		rotated, err := api.NewKeysAPI(client).Rotate(key.APIKey)
+		rotated, err := api.NewKeysAPI(client).Rotate(key.Reference())
 		if err != nil {
 			return formatRotateError(err, key)
 		}
-		return getFormatter().Success("keys.rotate", output.Notice{Data: rotated, Text: rotatedKeyNotice})
+		return rotateEnv.finish("keys.rotate", rotated, rotatedKeyNotice)
 	}),
 }
 
 func confirmRotate(cmd *cobra.Command, key api.APIKey) (bool, error) {
 	return confirmPrompt(cmd, fmt.Sprintf(
 		"Rotate API key %q (%s)? The current value stops working at once, and every client that still uses it will fail. [y/N]: ",
-		key.Name, key.APIKey.Masked()))
+		key.Name, key.Details()))
 }
 
 // confirmPrompt writes prompt to stderr and reports whether the answer is yes.
@@ -299,16 +310,19 @@ func formatRotateError(err error, key api.APIKey) error {
 	case strings.HasPrefix(err.Error(), "request failed"):
 		code = "network_error"
 	}
-	return getFormatter().Error(code, message, fmt.Sprintf(
-		"The key may have rotated anyway. Do not retry yet: run 'dwellir keys list' and check whether %q still shows %s. "+
-			"A different value means the rotation happened; use 'dwellir keys copy %s' to get it.",
-		key.Name, key.APIKey.Masked(), key.Name))
+	help := fmt.Sprintf("The key may have rotated anyway. Do not retry yet. Run 'dwellir keys list' and check whether %q still shows %s. ", key.Name, key.APIKey.Masked())
+	if !key.Exportable() {
+		help += "If it changed, rotate again with --env-file .env to save a new value."
+	} else {
+		help += "If it changed, use 'dwellir keys copy " + key.Name + "' to get it."
+	}
+	return getFormatter().Error(code, message, help)
 }
 
 var keysEnableCmd = &cobra.Command{
-	Use:   "enable <name>",
+	Use:   "enable <key>",
 	Short: "Enable an API key",
-	Args:  keyNameArg("dwellir keys enable ci-key"),
+	Args:  keySelectorArg("dwellir keys enable ci-key"),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := newAPIClient()
 		if err != nil {
@@ -327,9 +341,9 @@ var keysEnableCmd = &cobra.Command{
 }
 
 var keysDisableCmd = &cobra.Command{
-	Use:   "disable <name>",
+	Use:   "disable <key>",
 	Short: "Disable an API key",
-	Args:  keyNameArg("dwellir keys disable ci-key"),
+	Args:  keySelectorArg("dwellir keys disable ci-key"),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := newAPIClient()
 		if err != nil {
@@ -348,9 +362,9 @@ var keysDisableCmd = &cobra.Command{
 }
 
 var keysCopyCmd = &cobra.Command{
-	Use:   "copy <name>",
-	Short: "Copy an API key to the clipboard without printing it",
-	Args:  keyNameArg("dwellir keys copy ci-key"),
+	Use:   "copy <key>",
+	Short: "Copy an organization key to the clipboard without printing it",
+	Args:  keySelectorArg("dwellir keys copy ci-key"),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		client, err := newAPIClient()
 		if err != nil {
@@ -358,6 +372,9 @@ var keysCopyCmd = &cobra.Command{
 		}
 		key, err := findKey(client, args[0])
 		if err != nil {
+			return err
+		}
+		if err := requireExportableKey(key); err != nil {
 			return err
 		}
 		tool, err := copyToClipboard(key.APIKey.Reveal())
@@ -371,9 +388,9 @@ var keysCopyCmd = &cobra.Command{
 }
 
 var keysEnvCmd = &cobra.Command{
-	Use:   "env <name>",
-	Short: "Write an API key to an environment file without printing it",
-	Long: `Write an API key to an environment file without printing it.
+	Use:   "env <key>",
+	Short: "Write an organization key to an environment file without printing it",
+	Long: `Write an organization key to an environment file without printing it.
 
 The file gets mode 0600 and an ignore rule in .gitignore. Files that Git
 tracks are rejected. An existing variable needs --replace.
@@ -381,18 +398,10 @@ tracks are rejected. An existing variable needs --replace.
 Example:
   dwellir keys env my-key
   dwellir keys env my-key --env-file .env.local --var MY_DWELLIR_KEY`,
-	Args: keyNameArg("dwellir keys env ci-key"),
+	Args: keySelectorArg("dwellir keys env ci-key"),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if !envVarName.MatchString(keyEnvVar) {
-			return getFormatter().Error("validation_error", "Invalid variable name for --var.", "Use letters, digits and underscores, for example DWELLIR_API_KEY.")
-		}
-		dir, err := os.Getwd()
-		if err != nil {
+		if err := exportEnv.validate(cmd, true); err != nil {
 			return err
-		}
-		if err := validateUntrackedEnv(dir, keyEnvFile); err != nil {
-			return getFormatter().Error("validation_error", err.Error(),
-				"Credentials must not go into a file that Git tracks. Run 'git rm --cached "+keyEnvFile+"', or pass --env-file .env.local.")
 		}
 		client, err := newAPIClient()
 		if err != nil {
@@ -402,14 +411,88 @@ Example:
 		if err != nil {
 			return err
 		}
-		values := map[string]string{keyEnvVar: key.APIKey.Reveal()}
-		if err := config.WriteProjectEnv(dir, keyEnvFile, values, keyEnvReplace); err != nil {
-			return getFormatter().Error("configuration_error", err.Error(), projectEnvHelp+" Pass --var to write another variable.")
+		if err := requireExportableKey(key); err != nil {
+			return err
+		}
+		if err := exportEnv.write(key.APIKey); err != nil {
+			return getFormatter().Error("configuration_error", err.Error(), projectEnvHelp)
 		}
 		return getFormatter().Success("keys.env", map[string]interface{}{
-			"name": key.Name, "key": key.APIKey.Masked(), "file": keyEnvFile, "variable": keyEnvVar,
+			"name": key.Name, "key": key.APIKey.Masked(), "file": exportEnv.file, "variable": exportEnv.variable,
 		})
 	},
+}
+
+func validateKeyScope(scope string) error {
+	if scope != "organization" && scope != "personal" {
+		return getFormatter().Error("validation_error", "Invalid key scope.", "Use --scope organization or --scope personal.")
+	}
+	return nil
+}
+
+func requireExportableKey(key api.APIKey) error {
+	if !key.Exportable() {
+		return getFormatter().Error("validation_error", "The key list does not contain this secret.",
+			"Use the saved value. If you lost it, rotate with --env-file .env. Rotation revokes the old value.")
+	}
+	return nil
+}
+
+type keyDestination struct {
+	file, variable string
+	replace        bool
+}
+
+func (d *keyDestination) flags(cmd *cobra.Command, file string) {
+	help := "Save to .env or .env.local"
+	if file == "" {
+		help += " (required for personal keys)"
+	}
+	cmd.Flags().StringVar(&d.file, "env-file", file, help)
+	cmd.Flags().StringVar(&d.variable, "var", "DWELLIR_API_KEY", "Variable name in the environment file")
+	cmd.Flags().BoolVar(&d.replace, "replace", false, "Replace an existing value")
+}
+
+// Check known conflicts before requesting a secret that cannot be read again.
+func (d keyDestination) validate(cmd *cobra.Command, required bool) error {
+	if d.file == "" {
+		if required || cmd.Flags().Changed("env-file") || cmd.Flags().Changed("var") || d.replace {
+			return getFormatter().Error("validation_error", "A destination is required to save the key.",
+				"Pass --env-file .env or --env-file .env.local. Personal secrets are available only during creation and rotation.")
+		}
+		return nil
+	}
+	if !envVarName.MatchString(d.variable) {
+		return getFormatter().Error("validation_error", "Invalid variable name for --var.", "Use letters, digits and underscores, for example DWELLIR_API_KEY.")
+	}
+	if err := config.ValidateEnvValues(".", d.file, map[string]string{d.variable: ""}, d.replace); err != nil {
+		return getFormatter().Error("configuration_error", err.Error(), projectEnvHelp)
+	}
+	if err := validateUntrackedEnv(".", d.file); err != nil {
+		return getFormatter().Error("validation_error", err.Error(), "Use an untracked .env or .env.local file.")
+	}
+	return nil
+}
+
+func (d keyDestination) write(secret api.Secret) error {
+	if !secret.Usable() {
+		return errors.New("the API did not return a usable secret")
+	}
+	return config.WriteProjectEnv(".", d.file, map[string]string{d.variable: secret.Reveal()}, d.replace)
+}
+
+func (d keyDestination) finish(command string, key *api.APIKey, notice string) error {
+	if d.file != "" {
+		if err := d.write(key.APIKey); err != nil {
+			return getFormatter().Error("configuration_error", "The key changed but could not be saved. "+err.Error(),
+				"Check 'dwellir keys list'. Fix the destination and rotate a personal key again to save its value.")
+		}
+		notice = fmt.Sprintf("Saved %s in %s.", d.variable, d.file)
+		if command == "keys.rotate" {
+			notice += " The old value no longer works. Update any URLs and clients that used it."
+		}
+	}
+	return getFormatter().Success(command, output.Notice{Data: key, Text: notice})
 }
 
 func init() {
@@ -421,9 +504,10 @@ func init() {
 	keysUpdateCmd.Flags().IntVar(&keyDailyQuota, "daily-quota", 0, "Daily request quota")
 	keysUpdateCmd.Flags().IntVar(&keyMonthlyQuota, "monthly-quota", 0, "Monthly request quota")
 
-	keysEnvCmd.Flags().StringVar(&keyEnvFile, "env-file", ".env", "Environment file: .env or .env.local")
-	keysEnvCmd.Flags().StringVar(&keyEnvVar, "var", "DWELLIR_API_KEY", "Variable name")
-	keysEnvCmd.Flags().BoolVar(&keyEnvReplace, "replace", false, "Replace an existing value")
+	keysCreateCmd.Flags().StringVar(&keyScope, "scope", "organization", "Key scope (organization or personal)")
+	createEnv.flags(keysCreateCmd, "")
+	rotateEnv.flags(keysRotateCmd, "")
+	exportEnv.flags(keysEnvCmd, ".env")
 
 	keysRotateCmd.Flags().BoolVarP(&keyRotateYes, "yes", "y", false, "Skip the confirmation prompt")
 	keysDeleteCmd.Flags().BoolVarP(&keyDeleteYes, "yes", "y", false, "Skip the confirmation prompt")

@@ -43,8 +43,8 @@ func TestHumanSuccess(t *testing.T) {
 	f := NewHumanFormatter(&buf)
 	err := f.Success("keys.list", []api.APIKey{
 		{
-			APIKey:       api.NewSecret("abc-123"),
-			Name:         "test-key",
+			ID: 12345, Scope: "personal", OwnerName: "Ada",
+			APIKey: api.NewSecret("abcd…6789"), Name: "test-key",
 			Enabled:      true,
 			DailyQuota:   nil,
 			MonthlyQuota: nil,
@@ -59,8 +59,10 @@ func TestHumanSuccess(t *testing.T) {
 	if got == "" {
 		t.Fatal("expected non-empty output")
 	}
-	if !strings.Contains(got, "API KEY") || !strings.Contains(got, "test-key") {
-		t.Fatalf("expected table output with key data, got:\n%s", got)
+	for _, want := range []string{"API KEY", "12345", "test-key", "personal", "Ada", "abcd…6789"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("expected %q in key table, got:\n%s", want, got)
+		}
 	}
 }
 

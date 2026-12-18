@@ -249,17 +249,17 @@ func (f *HumanFormatter) writeKeysList(data interface{}) error {
 		return err
 	}
 	tw := table.NewWriter()
-	tw.AppendHeader(table.Row{"API Key", "Name", "Enabled", "Daily Quota", "Monthly Quota", "Created At", "Updated At"})
+	tw.AppendHeader(table.Row{"ID", "API Key", "Name", "Scope", "Owner", "Enabled", "Daily Quota", "Monthly Quota", "Created At", "Updated At"})
 	for _, key := range keys {
-		tw.AppendRow(f.formatTableRow(table.Row{
-			key.APIKey,
-			key.Name,
+		tw.AppendRow(table.Row{
+			strconv.FormatInt(key.ID, 10), key.APIKey,
+			key.Name, key.Scope, key.Owner(),
 			yesNo(key.Enabled),
 			formatQuota(key.DailyQuota),
 			formatQuota(key.MonthlyQuota),
 			key.CreatedAt,
 			key.UpdatedAt,
-		}))
+		})
 	}
 	return f.renderTable(tw)
 }
@@ -275,8 +275,11 @@ func (f *HumanFormatter) writeSingleKey(data interface{}) error {
 	if !ok || key == nil {
 		return f.Write(data)
 	}
-	return f.renderKeyValueRows([][2]string{
+	return f.renderLiteralRows([][2]string{
+		{"ID", fmt.Sprint(key.ID)},
 		{"API key", key.APIKey.Masked()},
+		{"Scope", key.Scope},
+		{"Owner", key.Owner()},
 		{"Name", key.Name},
 		{"Enabled", yesNo(key.Enabled)},
 		{"Daily quota", formatQuota(key.DailyQuota)},

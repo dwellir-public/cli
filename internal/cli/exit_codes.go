@@ -74,8 +74,7 @@ func withRenderedExitCodes(run func(*cobra.Command, []string) error) func(*cobra
 }
 
 // documentsExitCodes reports whether a command's argument errors keep their
-// classified exit code: the status, whitelists and feedback commands, and keys
-// rotate and keys delete, which scripts run unattended.
+// classified exit code.
 func documentsExitCodes(cmd *cobra.Command) bool {
-	return isStatusCommand(cmd) || isWhitelistsCommand(cmd) || cmd == keysRotateCmd || cmd == keysDeleteCmd || cmd == feedbackCmd
+	return isStatusCommand(cmd) || isWhitelistsCommand(cmd) || (cmd != nil && cmd.Parent() == keysCmd) || cmd == feedbackCmd
 }
