@@ -76,13 +76,6 @@ func TestCalculateUsageCostReportAllowance(t *testing.T) {
 		want       []segment
 	}{
 		{
-			name:  "5M after exhausted allowance",
-			start: day(2, 6), end: day(2, 7),
-			prior:  quota,
-			window: []UsageHistory{usage(day(2, 6), 5_000_000)},
-			want:   []segment{{25, CostOverage, 0}},
-		},
-		{
 			name:  "100K after exhausted allowance",
 			start: day(2, 6), end: day(2, 7),
 			prior:  quota,

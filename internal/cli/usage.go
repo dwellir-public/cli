@@ -277,18 +277,11 @@ var usageCostsCmd = &cobra.Command{
 
 			// Usage earlier in the billing cycle consumes the allowance before this window starts.
 			earliest := api.EarliestBillingPeriodStart(window.Start, window.End, info.CurrentSubscription)
-			if earliest.Before(window.Start) {
-				priorRows, err := usageAPI.RawHistory(
-					"day",
-					earliest.Format(time.RFC3339),
-					window.FormattedStart,
-					"",
-					"",
-					"",
-				)
-				if err != nil {
-					return formatCommandError(err)
-				}
+			priorRows, err := fetchPriorCycleUsage(usageAPI, earliest, window.Start)
+			if err != nil {
+				return formatCommandError(err)
+			}
+			if len(priorRows) > 0 {
 				basisRows = append(priorRows, basisRows...)
 			}
 		}
@@ -347,6 +340,54 @@ func init() {
 
 	usageCmd.AddCommand(usageSummaryCmd, usageHistoryCmd, usageRPSCmd, usageMethodsCmd, usageCostsCmd, usageLimitsCmd)
 	rootCmd.AddCommand(usageCmd)
+}
+
+func fetchPriorCycleUsage(usageAPI *api.UsageAPI, earliest, windowStart time.Time) ([]api.UsageHistory, error) {
+	if !earliest.Before(windowStart) {
+		return nil, nil
+	}
+
+	// Marly reads hourly rollups for windows longer than 24h, so a multi-day query
+	// ending mid-hour includes the full hour containing windowStart. Stop the daily
+	// query at the preceding whole hour and read the remaining partial hour from the
+	// minute rollup instead.
+	priorHourEnd := windowStart.Truncate(time.Hour)
+	var prior []api.UsageHistory
+	if earliest.Before(priorHourEnd) {
+		rows, err := usageAPI.RawHistory(
+			"day",
+			earliest.Format(time.RFC3339),
+			priorHourEnd.Format(time.RFC3339),
+			"",
+			"",
+			"",
+		)
+		if err != nil {
+			return nil, err
+		}
+		prior = append(prior, rows...)
+	}
+
+	if priorHourEnd.Before(windowStart) {
+		partialStart := priorHourEnd
+		if earliest.After(partialStart) {
+			partialStart = earliest
+		}
+		rows, err := usageAPI.RawHistory(
+			"hour",
+			partialStart.Format(time.RFC3339),
+			windowStart.Format(time.RFC3339),
+			"",
+			"",
+			"",
+		)
+		if err != nil {
+			return nil, err
+		}
+		prior = append(prior, rows...)
+	}
+
+	return prior, nil
 }
 
 func usageRowsHaveKeys(rows []api.UsageHistory) bool {

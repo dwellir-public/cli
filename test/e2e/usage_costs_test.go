@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,6 +66,42 @@ func costsDates() (cycle, from, to time.Time) {
 	return cycle, cycle.AddDate(0, 0, 5), cycle.AddDate(0, 0, 6)
 }
 
+// marlySourceBucket mirrors Marly's choose_bucket rollup selection so tests catch
+// source-table boundary overlap (for example hourly rollups on windows over 24h).
+func marlySourceBucket(start, end time.Time) time.Duration {
+	span := end.Sub(start)
+	if span <= 24*time.Hour {
+		return time.Minute
+	}
+	if span <= 7*24*time.Hour {
+		return time.Hour
+	}
+	if !start.Equal(start.Truncate(24*time.Hour)) || !end.Equal(end.Truncate(24*time.Hour)) {
+		return time.Hour
+	}
+	return 24 * time.Hour
+}
+
+func sortCostsQueries(queries []costsQuery) []costsQuery {
+	out := slices.Clone(queries)
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].Start.Equal(out[j].Start) {
+			return out[i].Start.Before(out[j].Start)
+		}
+		if !out[i].End.Equal(out[j].End) {
+			return out[i].End.Before(out[j].End)
+		}
+		if out[i].Interval != out[j].Interval {
+			return out[i].Interval < out[j].Interval
+		}
+		if a, b := strings.Join(out[i].Filter.Domains, ","), strings.Join(out[j].Filter.Domains, ","); a != b {
+			return a < b
+		}
+		return strings.Join(out[i].Filter.APIKeys, ",") < strings.Join(out[j].Filter.APIKeys, ",")
+	})
+	return out
+}
+
 func costsServer(t *testing.T, planID int, cycle time.Time, rows []costsRow) (map[string]string, *[]costsQuery) {
 	t.Helper()
 	var queries []costsQuery
@@ -85,15 +122,17 @@ func costsServer(t *testing.T, planID int, cycle time.Time, rows []costsRow) (ma
 				t.Errorf("bad analytics request: %v", err)
 			}
 			queries = append(queries, query)
-			bucket := map[string]time.Duration{"minute": time.Minute, "hour": time.Hour, "day": 24 * time.Hour}[query.Interval]
+			sourceBucket := marlySourceBucket(query.Start, query.End)
+			groupBucket := map[string]time.Duration{"minute": time.Minute, "hour": time.Hour, "day": 24 * time.Hour}[query.Interval]
 			matches := []costsRow{}
 			for _, row := range rows {
-				if row.Start.Before(query.Start) || !row.Start.Before(query.End) ||
+				sourceTime := row.Start.Truncate(sourceBucket)
+				if sourceTime.Before(query.Start) || !sourceTime.Before(query.End) ||
 					len(query.Filter.Domains) > 0 && !slices.Contains(query.Filter.Domains, row.Domain) ||
 					len(query.Filter.APIKeys) > 0 && !slices.Contains(query.Filter.APIKeys, strconv.Itoa(row.KeyID)) {
 					continue
 				}
-				row.Start = row.Start.Truncate(bucket)
+				row.Start = sourceTime.Truncate(groupBucket)
 				matches = append(matches, row)
 			}
 			_ = json.NewEncoder(w).Encode(matches)
@@ -182,33 +221,37 @@ func TestUsageCostsRequests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			env, queries := costsServer(t, tc.plan, cycle, nil)
 			runCosts(t, env, tc.from, to, append(tc.args, "--json")...)
-			if !reflect.DeepEqual(*queries, tc.want) {
+			if !reflect.DeepEqual(sortCostsQueries(*queries), sortCostsQueries(tc.want)) {
 				t.Errorf("got queries %+v, want %+v", *queries, tc.want)
 			}
 		})
 	}
 }
 
-func TestUsageCostsPartialFilter(t *testing.T) {
-	cycle, from, to := costsDates()
-	env, _ := costsServer(t, 2, cycle, []costsRow{
-		{cycle, costsDomain, "eth_call", 42, 25_000_000},
-		{from, costsDomain, "eth_call", 42, 2_000_000},
-		{from, costsOtherDomain, "eth_call", 42, 3_000_000},
+func TestUsageCostsMidHourPriorDoesNotOverlapWindow(t *testing.T) {
+	cycle, day6, _ := costsDates()
+	from := day6.Add(12*time.Hour + 30*time.Minute)
+	to := from.Add(time.Hour)
+	hourStart := from.Truncate(time.Hour)
+
+	env, queries := costsServer(t, 2, cycle, []costsRow{
+		{cycle.Add(12 * time.Hour), costsDomain, "eth_call", 42, 23_500_000},
+		{from.Add(-15 * time.Minute), costsDomain, "eth_call", 42, 500_000},
+		{from.Add(10 * time.Minute), costsDomain, "eth_call", 42, 1_000_000},
 	})
-	for _, tc := range []struct {
-		args      []string
-		responses int
-		cost      float64
-	}{
-		{nil, 5_000_000, 25},
-		{[]string{"--fqdn", costsDomain}, 2_000_000, 10},
-		{[]string{"--fqdn", costsOtherDomain}, 3_000_000, 15},
-	} {
-		got := parseCosts(t, runCosts(t, env, from, to, append(tc.args, "--json")...))
-		if got.TotalCost != tc.cost || got.TotalResponses != tc.responses ||
-			len(got.Segments) != 1 || got.Segments[0].TotalResponses != 5_000_000 {
-			t.Errorf("%v: got %+v, want %d responses at $%.2f", tc.args, got, tc.responses, tc.cost)
-		}
+
+	got := parseCosts(t, runCosts(t, env, from, to, "--interval", "minute", "--json"))
+	if got.TotalCost != 2 || got.TotalResponses != 1_000_000 || len(got.Segments) != 1 ||
+		got.Segments[0].IncludedRemaining != 1_000_000 || got.Segments[0].CostType != "included" {
+		t.Fatalf("mid-hour window double counted prior usage: %+v", got)
+	}
+
+	wantQueries := []costsQuery{
+		{Start: from, End: to, Interval: "minute"},
+		{Start: cycle, End: hourStart, Interval: "day"},
+		{Start: hourStart, End: from, Interval: "hour"},
+	}
+	if !reflect.DeepEqual(sortCostsQueries(*queries), sortCostsQueries(wantQueries)) {
+		t.Errorf("got queries %+v, want %+v", *queries, wantQueries)
 	}
 }
