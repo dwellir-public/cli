@@ -256,20 +256,40 @@ var usageCostsCmd = &cobra.Command{
 			return formatCommandError(err)
 		}
 
-		hasFilters := apiKey != "" || usageFQDN != "" || usageMethod != ""
 		basisRows := filteredRows
-		if hasFilters {
+		if api.PlanAllowsOverages(sub.ID) {
+			hasFilters := strings.TrimSpace(apiKey) != "" ||
+				strings.TrimSpace(usageFQDN) != "" ||
+				strings.TrimSpace(usageMethod) != ""
+			if hasFilters {
+				basisRows, err = usageAPI.RawHistory(
+					window.Interval,
+					window.FormattedStart,
+					window.FormattedEnd,
+					"",
+					"",
+					"",
+				)
+				if err != nil {
+					return formatCommandError(err)
+				}
+			}
+
+			// Usage earlier in the billing cycle consumes the allowance before this window starts.
 			earliest := api.EarliestBillingPeriodStart(window.Start, window.End, info.CurrentSubscription)
-			basisRows, err = usageAPI.RawHistory(
-				window.Interval,
-				earliest.Format(time.RFC3339),
-				window.FormattedEnd,
-				"",
-				"",
-				"",
-			)
-			if err != nil {
-				return formatCommandError(err)
+			if earliest.Before(window.Start) {
+				priorRows, err := usageAPI.RawHistory(
+					"day",
+					earliest.Format(time.RFC3339),
+					window.FormattedStart,
+					"",
+					"",
+					"",
+				)
+				if err != nil {
+					return formatCommandError(err)
+				}
+				basisRows = append(priorRows, basisRows...)
 			}
 		}
 
